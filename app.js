@@ -240,11 +240,17 @@ async function renderCall(){
   const actions = [];
   if (canEdit) actions.push('<button class="ghost" id="btnEdit">עריכה</button>');
   if (canEdit && (!cl || cl.returned) && c.status !== 'טופל') actions.push('<button class="primary" id="btnClose">סגירת קריאה</button>');
+  actions.push('<button class="warn" id="btnWa">שליחה בוואטסאפ</button>');
   actions.push('<button class="ghost" id="btnBack">חזרה לרשימה</button>');
   html += `<div class="row" style="margin-top:14px">${actions.join('')}</div><div id="closeForm"></div>`;
   $('#v-call').innerHTML = html;
 
   $('#btnBack').onclick = () => show('list');
+  $('#btnWa').onclick = () => {
+    const t = [`*קריאת שירות #${c.num} – א. הלפרן*`, `📍 ${c.site}${c.region ? ' (' + c.region + ')' : ''}`, `🏢 ${c.company || '—'}`, `📅 ${fmt(c.date)}${c.sched ? ' · מתוכנן ' + fmt(c.sched) : ''}`,
+      `📝 ${c.description || ''}`, c.treat ? `🔧 טיפול: ${c.treat}` : '', `סטטוס: ${pending(c) ? 'ממתינה לאישור סגירה' : c.status}`, '', `לפרטים: ${location.origin + location.pathname}`].filter(Boolean).join('\n');
+    window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
+  };
   $('#btnEdit') && ($('#btnEdit').onclick = () => { editing = c; fillForm(c); show('new'); });
   $('#btnClose') && ($('#btnClose').onclick = openCloseForm);
   $('#btnApprove') && ($('#btnApprove').onclick = () => saveCall(c.id, { status: 'טופל', close: { ...cl, approved: true, approvedBy: profile.full_name, approvedAt: today() } }, 'הסגירה אושרה'));
