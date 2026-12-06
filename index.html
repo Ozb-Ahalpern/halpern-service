@@ -14,17 +14,18 @@
 </head>
 <body>
 <header class="top">
-  <img src="logo.png" alt="א. הלפרן" class="logo">
-  <div class="title">קריאות שירות</div>
-  <button id="btnMenu" class="ghost" hidden>☰</button>
+  <div class="bar-top">
+    <div class="brand"><img src="logo.png" alt="א. הלפרן"><div><b>קריאות שירות</b><small>מערכת ניהול שירות ואחריות</small></div></div>
+    <button id="btnMenu" hidden>☰ חשבון</button>
+  </div>
+  <nav id="tabs" class="tabs" hidden>
+    <button data-view="dash" data-roles="office,owner,dev">ניהול וסטטוס</button>
+    <button data-view="list" class="on">כל הקריאות</button>
+    <button data-view="new">קריאה חדשה</button>
+    <button data-view="report" data-roles="office,owner,dev">דוחות</button>
+    <button data-view="users" data-roles="dev">משתמשים</button>
+  </nav>
 </header>
-
-<nav id="tabs" class="tabs" hidden>
-  <button data-view="list" class="on">קריאות</button>
-  <button data-view="new">קריאה חדשה</button>
-  <button data-view="report" data-roles="office,owner,dev">דוחות</button>
-  <button data-view="users" data-roles="dev">משתמשים</button>
-</nav>
 
 <main>
   <!-- כניסה -->
@@ -48,8 +49,27 @@
     <p id="rMsg" class="msg"></p>
   </section>
 
+  <!-- דשבורד ניהול -->
+  <section id="v-dash" hidden>
+    <div class="filters"><select id="dRegion" aria-label="סינון לפי אזור"><option value="">כל האזורים – כל החברה</option></select></div>
+    <h1 id="dTitle">תמונת מצב</h1><p class="sub" id="dSub"></p>
+    <div class="kpis" id="kpis"></div>
+    <div class="dgrid">
+      <div class="card"><h2>לפי סטטוס</h2><div id="bStatus"></div></div>
+      <div class="card"><h2>חיוב</h2><div id="bCharge"></div></div>
+    </div>
+    <div class="card" style="margin-top:16px"><h2>לפי אזור</h2><div class="scroll"><table><thead><tr><th>אזור</th><th>מנהלי אזור</th><th class="r">סה״כ</th><th class="r">פתוחות</th><th class="r">טופלו</th><th class="r">באיחור</th></tr></thead><tbody id="byRegion"></tbody></table></div></div>
+    <div class="card" style="margin-top:16px"><h2>קריאות פתוחות – לפי ותק</h2><p class="note" id="openNote">שינוי סטטוס ישירות מהטבלה נשמר מיד.</p>
+      <div class="scroll"><table><thead><tr><th>מס'</th><th>אזור</th><th>אתר</th><th>חברה</th><th>מטפל</th><th>פתוחה</th><th>מועד ביצוע</th><th>סטטוס</th></tr></thead><tbody id="openTb"></tbody></table></div></div>
+    <div class="dgrid">
+      <div class="card"><h2>לפי חברה / לקוח</h2><div class="scroll"><table><thead><tr><th>חברה</th><th class="r">סה״כ</th><th class="r">פתוחות</th></tr></thead><tbody id="byCompany"></tbody></table></div></div>
+      <div class="card"><h2>לפי מטפל</h2><div class="scroll"><table><thead><tr><th>מטפל</th><th class="r">סה״כ</th><th class="r">פתוחות</th></tr></thead><tbody id="byHandler"></tbody></table></div></div>
+    </div>
+  </section>
+
   <!-- רשימה -->
   <section id="v-list" hidden>
+    <h1>כל הקריאות</h1><p class="sub">לחיצה על קריאה פותחת את הפרטים, התמונות והסגירה.</p>
     <div class="filters">
       <input id="fSearch" placeholder="חיפוש: אתר, חברה, תיאור…">
       <select id="fStatus">
@@ -59,7 +79,8 @@
       <select id="fRegion"><option value="">כל האזורים</option></select>
     </div>
     <div id="stats" class="stats"></div>
-    <div id="list"></div>
+    <div class="only-wide tbl scroll"><table><thead><tr><th>מס'</th><th>תאריך</th><th>אזור</th><th>אתר</th><th>חברה</th><th>מטפל</th><th>סטטוס</th></tr></thead><tbody id="listTb"></tbody></table></div>
+    <div id="list" class="only-narrow"></div>
   </section>
 
   <!-- קריאה חדשה / עריכה -->

@@ -16,6 +16,7 @@ function show(view){
   $$('main > section').forEach(s => s.hidden = s.id !== 'v-' + view);
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
   if (view === 'list') renderList();
+  if (view === 'dash') renderDash();
   if (view === 'report') renderReport();
   if (view === 'users') renderUsers();
   if (view === 'new' && !editing) resetForm();
@@ -80,7 +81,7 @@ async function start(user){
   if (profile.role === 'owner') $('#tabs [data-view="new"]').hidden = true;
   await loadCalls();
   sb.channel('calls').on('postgres_changes', { event: '*', schema: 'public', table: 'calls' }, () => loadCalls()).subscribe();
-  show('list');
+  show(can('office', 'owner', 'dev') ? 'dash' : 'list');
 }
 
 // ---------- נתונים ----------
@@ -92,11 +93,64 @@ async function loadCalls(){
   const sel = $('#fRegion'), cur = sel.value;
   sel.innerHTML = '<option value="">כל האזורים</option>' + regions.map(r => `<option>${esc(r)}</option>`).join('');
   sel.value = cur;
+  const dsel = $('#dRegion'), dcur = dsel.value;
+  dsel.innerHTML = '<option value="">כל האזורים – כל החברה</option>' + regions.map(r => `<option>${esc(r)}</option>`).join('');
+  dsel.value = dcur;
   if (!$('#v-list').hidden) renderList();
+  if (!$('#v-dash').hidden) renderDash();
   if (current && !$('#v-call').hidden) { current = calls.find(c => c.id === current.id) || current; renderCall(); }
 }
 
 function badge(s){ return `<span class="badge b-${esc((s||'').split(' ')[0])}">${esc(s || '—')}</span>`; }
+const pending = c => c.close && !c.close.approved && !c.close.returned;
+const badgeFor = c => pending(c) ? '<span class="badge b-pend">ממתינה לאישור</span>' : badge(c.status);
+const OPEN = ['לבדיקה', 'בעבודה'];
+const isLate = c => OPEN.includes(c.status) && c.sched && c.sched < today();
+const days = d => d ? Math.max(0, Math.round((Date.now() - new Date(d)) / 864e5)) : '—';
+function openCall(id){ current = calls.find(c => c.id === id); show('call'); renderCall(); }
+
+// ---------- דשבורד ניהול ----------
+function hbars(el, rows){
+  const max = Math.max(1, ...rows.map(r => r[1]));
+  el.innerHTML = rows.map(([l, v, col]) => `<div class="hbar"><span>${esc(l)}</span><i style="width:${v / max * 100}%;background:${col}"></i><em>${v}</em></div>`).join('');
+}
+function groupRows(list, key){
+  const m = {};
+  list.forEach(c => { const k = c[key] || '—'; m[k] = m[k] || [0, 0]; m[k][0]++; if (OPEN.includes(c.status)) m[k][1]++; });
+  return Object.entries(m).sort((a, b) => b[1][1] - a[1][1] || b[1][0] - a[1][0])
+    .map(([k, [t, o]]) => `<tr><td>${esc(k)}</td><td class="r">${t}</td><td class="r">${o}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">אין נתונים</td></tr>';
+}
+function renderDash(){
+  const dr = $('#dRegion').value;
+  const L = dr ? calls.filter(c => (c.region || '—') === dr) : calls;
+  const n = s => L.filter(c => c.status === s).length;
+  const open = L.filter(c => OPEN.includes(c.status));
+  const late = L.filter(isLate).length, pend = L.filter(pending).length;
+  $('#dTitle').textContent = (open.length ? `${open.length} קריאות פתוחות מתוך ${L.length}` : 'אין קריאות פתוחות') + (dr ? ` · אזור ${dr}` : '');
+  $('#dSub').textContent = `מצב נכון ל-${new Date().toLocaleDateString('he-IL')}` + (late ? ` · ${late} באיחור ממועד הביצוע` : '');
+  $('#kpis').innerHTML = [['סה״כ קריאות', L.length, ''], ['פתוחות', open.length, 'o'], ['ממתינות לאישור סגירה', pend, 'p'], ['טופלו', n('טופל'), 'g'], ['באיחור', late, 'r'], ['לא באחריות', n('לא באחריות'), '']]
+    .map(([l, v, c]) => `<div class="kpi ${c}"><span>${l}</span><b>${v}</b></div>`).join('');
+  hbars($('#bStatus'), [['לבדיקה', n('לבדיקה'), '#f08a24'], ['בעבודה', n('בעבודה'), '#1f4aa8'], ['טופל', n('טופל'), '#17863f'], ['לא באחריות', n('לא באחריות'), '#8a949e']]);
+  hbars($('#bCharge'), [['באחריות', L.filter(c => c.charge === 'באחריות').length, '#1f4aa8'], ['בתשלום', L.filter(c => c.charge === 'בתשלום').length, '#f08a24'], ['לא צוין', L.filter(c => !c.charge).length, '#8a949e']]);
+  const regs = [...new Set(L.map(c => c.region || '—'))];
+  $('#byRegion').innerHTML = regs.map(r => {
+    const R = L.filter(c => (c.region || '—') === r), o = R.filter(c => OPEN.includes(c.status)), lt = R.filter(isLate).length;
+    const mgrs = [...new Set(R.map(c => c.rmgr).filter(Boolean))].join(', ') || '—';
+    return `<tr><td><b>${esc(r)}</b></td><td>${esc(mgrs)}</td><td class="r">${R.length}</td><td class="r">${o.length}</td><td class="r">${R.filter(c => c.status === 'טופל').length}</td><td class="r ${lt ? 'late' : ''}">${lt}</td></tr>`;
+  }).join('');
+  const canSet = can('office', 'dev');
+  $('#openNote').hidden = !canSet;
+  $('#openTb').innerHTML = open.sort((a, b) => (a.date || '').localeCompare(b.date || '')).map(c => {
+    const lt = isLate(c);
+    const st = canSet ? `<select data-id="${esc(c.id)}" aria-label="סטטוס">${['לבדיקה', 'בעבודה', 'טופל', 'לא באחריות'].map(s => `<option${s === c.status ? ' selected' : ''}>${s}</option>`).join('')}</select>` : badgeFor(c);
+    return `<tr class="click" data-id="${esc(c.id)}"><td class="num">${c.num}</td><td>${esc(c.region || '—')}</td><td>${esc(c.site)}</td><td>${esc(c.company)}</td><td>${esc(c.handler)}</td><td>${days(c.date)} ימים</td><td class="${lt ? 'late' : ''}">${fmt(c.sched) || '—'}${lt ? ' · באיחור' : ''}</td><td>${st}</td></tr>`;
+  }).join('') || '<tr><td colspan="8" class="empty">כל הקריאות סגורות</td></tr>';
+  $('#byCompany').innerHTML = groupRows(L, 'company');
+  $('#byHandler').innerHTML = groupRows(L, 'handler');
+}
+$('#dRegion').onchange = renderDash;
+$('#openTb').onchange = e => { const id = e.target.dataset.id; if (id) saveCall(id, { status: e.target.value }, 'הסטטוס עודכן'); };
+$('#openTb').onclick = e => { if (e.target.tagName === 'SELECT' || e.target.tagName === 'OPTION') return; const tr = e.target.closest('tr[data-id]'); if (tr) openCall(tr.dataset.id); };
 
 function filtered(){
   const q = $('#fSearch').value.trim(), st = $('#fStatus').value, rg = $('#fRegion').value;
@@ -112,9 +166,12 @@ function renderList(){
   const pending = calls.filter(c => c.close && !c.close.approved && !c.close.returned).length;
   $('#stats').innerHTML = ['לבדיקה', 'בעבודה', 'טופל', 'לא באחריות'].map(s => `<span class="stat">${s}: <b>${count(s)}</b></span>`).join('')
     + (pending && can('office', 'dev') ? `<span class="stat" style="border-color:var(--warn)">ממתינות לאישור סגירה: <b>${pending}</b></span>` : '');
+  $('#listTb').innerHTML = list.length ? list.map(c => `<tr class="click" data-id="${esc(c.id)}"><td class="num">${c.num}</td><td>${fmt(c.date)}</td><td>${esc(c.region)}</td><td>${esc(c.site)}</td><td>${esc(c.company)}</td><td>${esc(c.handler)}</td><td>${badgeFor(c)}</td></tr>`).join('')
+    : '<tr><td colspan="7" class="empty">אין קריאות להצגה.</td></tr>';
+  $$('#listTb tr[data-id]').forEach(el => el.onclick = () => openCall(el.dataset.id));
   $('#list').innerHTML = list.length ? list.map(c => `
     <div class="item" data-id="${esc(c.id)}">
-      <div class="h"><span>#${c.num} · ${esc(c.site)}</span>${badge(c.status)}</div>
+      <div class="h"><span>#${c.num} · ${esc(c.site)}</span>${badgeFor(c)}</div>
       <div class="s">${esc(c.company)} · ${esc(c.region)} · ${fmt(c.date)}${c.handler ? ' · מטפל: ' + esc(c.handler) : ''}</div>
       <div class="s">${esc((c.description || '').slice(0, 120))}</div>
       ${c.close && !c.close.approved && !c.close.returned ? '<div class="s" style="color:var(--warn)">⏳ סגירה ממתינה לאישור</div>' : ''}
