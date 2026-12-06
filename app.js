@@ -5,7 +5,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => new Date().toISOString().slice(0, 10);
 const fmt = d => d ? d.split('-').reverse().join('.') : '';
-const ROLE_NAMES = {worker:'מנהל עבודה', office:'בק אופיס', owner:'בעל החברה', dev:'מפתח'};
+const ROLE_NAMES = {pending:'ממתין לאישור', worker:'מנהל עבודה', office:'בק אופיס', owner:'בעל החברה', dev:'מפתח'};
 
 let me = null, profile = null, calls = [], current = null, editing = null, signup = false;
 
@@ -74,9 +74,15 @@ if (location.hash.includes('error_code=otp_expired')) setTimeout(() => badMsg($(
 async function start(user){
   me = user;
   const { data } = await sb.from('profiles').select('*').eq('id', user.id).single();
-  profile = data || { role: 'worker', full_name: user.email };
+  profile = data || { role: 'pending', full_name: user.email };
   $('#whoami').innerHTML = `<b>${esc(profile.full_name || user.email)}</b><br><span class="hint">${ROLE_NAMES[profile.role]}</span>`;
-  $('#btnMenu').hidden = false; $('#tabs').hidden = false;
+  $('#btnMenu').hidden = false;
+  if (profile.role === 'pending') {
+    $$('main > section').forEach(s => s.hidden = s.id !== 'v-login');
+    $('#v-login').innerHTML = `<h2>ההרשמה התקבלה ✅</h2><p>שלום ${esc(profile.full_name || '')}, החשבון שלך ממתין לאישור מנהל המערכת.</p><p class="hint">אחרי האישור – לרענן את הדף.</p><button class="ghost" onclick="location.reload()">רענון</button>`;
+    return;
+  }
+  $('#tabs').hidden = false;
   $$('#tabs [data-roles]').forEach(b => b.hidden = !b.dataset.roles.split(',').includes(profile.role));
   if (profile.role === 'owner') $('#tabs [data-view="new"]').hidden = true;
   await loadCalls();
@@ -86,6 +92,7 @@ async function start(user){
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadCalls(); });
   window.addEventListener('focus', () => loadCalls());
   show(can('office', 'owner', 'dev') ? 'dash' : 'list');
+  if (can('dev')) { const { count } = await sb.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'pending'); if (count) toast(`${count} משתמשים ממתינים לאישור – לשונית "משתמשים"`); }
 }
 
 // ---------- נתונים ----------
@@ -440,7 +447,8 @@ $('#btnExport').onclick = () => {
 
 // ---------- משתמשים ----------
 async function renderUsers(){
-  const { data, error } = await sb.from('profiles').select('*').order('created_at');
+  let { data, error } = await sb.from('profiles').select('*').order('created_at');
+  if (data) data = [...data.filter(u => u.role === 'pending'), ...data.filter(u => u.role !== 'pending')];
   if (error) { $('#usersBody').textContent = 'לא הצלחתי לטעון'; return; }
   $('#usersBody').innerHTML = `<table><tr><th>שם</th><th>תפקיד</th></tr>${data.map(u => `<tr><td>${esc(u.full_name)}</td><td>
     <select data-uid="${u.id}" ${u.id === me.id ? 'disabled' : ''}>${Object.entries(ROLE_NAMES).map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('')}</table>`;
