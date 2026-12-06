@@ -393,7 +393,7 @@ let sites = [], pickedSite = null, suggIdx = -1;
 async function loadSites(){
   const all = []; let from = 0;
   while (true) {
-    const { data, error } = await sb.from('sites').select('site_num,company,site_name,address').eq('active', true).range(from, from + 999);
+    const { data, error } = await sb.from('sites').select('site_num,company,site_name,address,pm,contact,phone,final_bill').eq('active', true).range(from, from + 999);
     if (error || !data?.length) break;
     all.push(...data); if (data.length < 1000) break; from += 1000;
   }
@@ -422,15 +422,16 @@ function applySiteMode(){
 function pickSite(x){
   pickedSite = x; const f = $('#callForm');
   f.company.value = x.company || ''; f.site.value = x.site_name || x.address || ''; f.site_num.value = x.site_num || '';
+  if (x.pm && !f.rmgr.value) f.rmgr.value = x.pm;
   $('#siteSearch').value = [x.company, x.site_name].filter(Boolean).join(' – ');
-  $('#siteChosen').textContent = `נבחר: ${x.company || ''} · ${x.site_name || ''} · אתר ${x.site_num}`;
+  $('#siteChosen').textContent = `נבחר: ${x.company || ''} · ${x.site_name || ''} · אתר ${x.site_num}` + (x.pm ? ` · מנה"פ ${x.pm}` : '') + (x.contact ? ` · איש קשר באתר: ${x.contact}${x.phone ? ' ' + x.phone : ''}` : '');
   $('#siteSugg').hidden = true;
 }
 function renderSugg(){
   const list = siteMatches($('#siteSearch').value), box = $('#siteSugg');
   suggIdx = -1;
   if (!list.length) { box.hidden = !$('#siteSearch').value; box.innerHTML = '<p class="hint" style="padding:10px">לא נמצא אתר. אם הוא לא ברשימה – לבחור "אתר סגור".</p>'; return; }
-  box.innerHTML = list.map((x, i) => `<button type="button" data-i="${i}"><b>${esc(x.company || '—')}</b> · ${esc(x.site_name || '')}<small>אתר ${esc(x.site_num)}${x.address ? ' · ' + esc(x.address) : ''}</small></button>`).join('');
+  box.innerHTML = list.map((x, i) => `<button type="button" data-i="${i}"><b>${esc(x.company || '—')}</b> · ${esc(x.site_name || '')}<small>אתר ${esc(x.site_num)}${x.pm ? ' · מנה"פ ' + esc(x.pm) : ''}${x.final_bill ? ' · חשבון סופי' : ''}</small></button>`).join('');
   box.hidden = false;
   box.querySelectorAll('button').forEach(b => b.onmousedown = e => { e.preventDefault(); pickSite(list[+b.dataset.i]); });
   box._list = list;
