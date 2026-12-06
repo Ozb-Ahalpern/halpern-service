@@ -190,12 +190,41 @@ const selected = new Set();
 function updSel(){
   $('#selCount').textContent = selected.size;
   $('#btnPrintSel').disabled = !selected.size;
+  $('#btnMailSel').disabled = !selected.size;
   const vis = $$('#listTb .sel');
   $('#selAll').checked = vis.length > 0 && vis.every(cb => cb.checked);
 }
 $('#selAll').onchange = e => { $$('#listTb .sel').forEach(cb => { cb.checked = e.target.checked; e.target.checked ? selected.add(cb.dataset.id) : selected.delete(cb.dataset.id); }); updSel(); };
 $('#btnPrintSel').onclick = () => printCalls(calls.filter(c => selected.has(c.id)).sort((a, b) => a.num - b.num));
 $('#btnPrintAll').onclick = () => { const l = filtered(); if (l.length > 40 && !confirm(`להדפיס ${l.length} קריאות?`)) return; printCalls([...l].sort((a, b) => a.num - b.num)); };
+
+// ---------- שליחה במייל ----------
+function callText(c){
+  const cl = c.close, L = [];
+  L.push(`קריאת שירות #${c.num} – ${pending(c) ? 'ממתינה לאישור סגירה' : c.status}`);
+  L.push(`תאריך: ${fmt(c.date)} | חברה: ${c.company || '—'} | אזור: ${c.region || '—'}`);
+  L.push(`אתר: ${c.site || '—'}${c.site_num ? " | מס' אתר: " + c.site_num : ''}`);
+  L.push(`מדווח: ${c.reporter || '—'} | מטפל: ${c.handler || '—'} | חיוב: ${c.charge || '—'}`);
+  if (c.sched) L.push(`מועד מתוכנן: ${fmt(c.sched)}`);
+  L.push(`תיאור: ${c.description || '—'}`);
+  if (c.treat) L.push(`טיפול: ${c.treat}`);
+  if (cl) {
+    L.push('— סגירה —');
+    L.push(`נסגרה ע"י ${cl.by || '—'} בתאריך ${fmt(cl.date)} | תוצאה: ${cl.res || '—'}${cl.hand ? ' | נמסר ל: ' + cl.hand : ''}`);
+    L.push(`מה בוצע: ${cl.desc || '—'}`);
+    L.push(cl.approved ? `אושרה ע"י ${cl.approvedBy || ''} ${fmt(cl.approvedAt)}` : cl.returned ? 'הוחזרה לטיפול' : 'ממתינה לאישור');
+  }
+  return L.join('\n');
+}
+function mailCalls(list){
+  if (!list.length) return;
+  const subj = list.length === 1 ? `קריאת שירות #${list[0].num} – ${list[0].site || ''} – א. הלפרן` : `קריאות שירות (${list.length}) – א. הלפרן`;
+  let body = list.map(callText).join('\n\n────────────\n\n');
+  body += `\n\nלצפייה במערכת: ${location.origin + location.pathname}\nלקבלת הדוח כקובץ PDF: "הדפסה / PDF" ← שמירה כ-PDF, וצירוף למייל.`;
+  if (body.length > 1800) body = body.slice(0, 1800) + '\n…(הרשימה קוצרה – מומלץ לצרף PDF)';
+  location.href = `mailto:?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+}
+$('#btnMailSel').onclick = () => mailCalls(calls.filter(c => selected.has(c.id)).sort((a, b) => a.num - b.num));
 
 async function photoUrls(list){
   return Promise.all((list || []).map(async p => {
@@ -206,22 +235,30 @@ async function photoUrls(list){
 async function printCalls(list){
   if (!list.length) return;
   toast('מכין להדפסה…');
+  const f = (l, v) => `<div class="pf"><span>${l}</span><b>${esc(v) || '—'}</b></div>`;
+  const imgs = a => {
+    if (!a.length) return '<p class="pnone">אין תמונות</p>';
+    const n = Math.min(a.length, 9), cls = n <= 3 ? 'g1' : n <= 6 ? 'g2' : 'g3';
+    return `<div class="pimgs ${cls}">${a.slice(0, 9).map(u => `<img src="${esc(u)}" alt="">`).join('')}</div>`;
+  };
+  const head = (c, title, st) => `<header class="phead"><img src="logo.png" alt=""><div><h1>${title} – קריאה #${c.num}</h1><p>א. הלפרן חברה לאיטום · ${esc(c.site)}${c.site_num ? ' · אתר ' + esc(c.site_num) : ''}</p></div><div class="pst">${esc(st)}<small>הופק ${new Date().toLocaleDateString('he-IL')}</small></div></header>`;
   const pages = await Promise.all(list.map(async c => {
     const cl = c.close, open = await photoUrls(c.photos), after = cl ? await photoUrls(cl.photos) : [];
-    const f = (l, v) => `<div class="pf"><span>${l}</span><b>${esc(v) || '—'}</b></div>`;
-    const imgs = a => a.length ? `<div class="pimgs">${a.slice(0, 6).map(u => `<img src="${esc(u)}" alt="">`).join('')}</div>` : '<p class="pnone">אין תמונות</p>';
     const st = pending(c) ? 'ממתינה לאישור סגירה' : c.status;
-    return `<section class="ppage">
-      <header class="phead"><img src="logo.png" alt=""><div><h1>דוח קריאת שירות #${c.num}</h1><p>א. הלפרן חברה לאיטום</p></div><div class="pst">${esc(st)}<small>הופק ${new Date().toLocaleDateString('he-IL')}</small></div></header>
+    const total = cl ? 2 : 1;
+    let html = `<section class="ppage">${head(c, 'דוח פתיחת קריאה', st)}
       <div class="pgrid">${f('תאריך', fmt(c.date))}${f('חברה / לקוח', c.company)}${f('אתר', c.site)}${f("מס' אתר", c.site_num)}${f('אזור', c.region)}${f('מנהל אזור', c.rmgr)}${f('מדווח', c.reporter)}${f('מטפל', c.handler)}${f('מבצע', c.exec)}${f('חיוב', c.charge)}${f('מועד מתוכנן', fmt(c.sched))}${f('נפתח ע"י', c.filled_by)}</div>
       <h2>תיאור התקלה</h2><p class="ptext">${esc(c.description) || '—'}</p>
-      <div class="p2"><div><h2>מקור הבעיה</h2><p class="ptext">${esc(c.source) || '—'}</p></div><div><h2>טיפול</h2><p class="ptext">${esc(c.treat) || '—'}</p></div></div>
+      <div class="p2"><div><h2>מקור הבעיה</h2><p class="ptext">${esc(c.source) || '—'}</p></div><div><h2>טיפול נדרש</h2><p class="ptext">${esc(c.treat) || '—'}</p></div></div>
       <h2>תמונות מהפתיחה</h2>${imgs(open)}
-      ${cl ? `<h2 class="pclose">סגירת הקריאה</h2>
-        <div class="pgrid">${f('נסגרה ע"י', cl.by)}${f('תאריך סגירה', fmt(cl.date))}${f('תוצאה', cl.res)}${f('נמסר ל', cl.hand)}${f('אישור', cl.approved ? `אושרה – ${cl.approvedBy || ''} ${fmt(cl.approvedAt)}` : cl.returned ? 'הוחזרה לטיפול' : 'ממתינה לאישור')}</div>
-        <p class="ptext">${esc(cl.desc) || ''}</p><h2>תמונות אחרי הטיפול</h2>${imgs(after)}` : ''}
-      <footer class="pfoot"><span>חתימת מנהל עבודה: ____________</span><span>חתימת הלקוח: ____________</span></footer>
-    </section>`;
+      <footer class="pfoot"><span>חתימת מנהל עבודה: ____________</span><span>עמוד 1 מתוך ${total}</span></footer></section>`;
+    if (cl) html += `<section class="ppage">${head(c, 'דוח סגירת קריאה', st)}
+      <div class="pgrid">${f('נסגרה ע"י', cl.by)}${f('תאריך סגירה', fmt(cl.date))}${f('תוצאה', cl.res)}${f('נמסר ל', cl.hand)}${f('חברה / לקוח', c.company)}${f('מטפל', c.handler)}${f('מבצע', c.exec)}${f('אישור', cl.approved ? `אושרה – ${cl.approvedBy || ''} ${fmt(cl.approvedAt)}` : cl.returned ? 'הוחזרה לטיפול' : 'ממתינה לאישור')}</div>
+      <h2 class="pclose">מה בוצע</h2><p class="ptext">${esc(cl.desc) || '—'}</p>
+      ${cl.rev ? `<h2>הערת החזרה</h2><p class="ptext">${esc(cl.rev)}</p>` : ''}
+      <h2 class="pclose">תמונות אחרי הטיפול</h2>${imgs(after)}
+      <footer class="pfoot"><span>חתימת מנהל עבודה: ____________</span><span>חתימת הלקוח: ____________</span><span>עמוד 2 מתוך 2</span></footer></section>`;
+    return html;
   }));
   const area = $('#printArea');
   area.innerHTML = pages.join('');
@@ -294,12 +331,14 @@ async function renderCall(){
   if (canEdit && (!cl || cl.returned) && c.status !== 'טופל') actions.push('<button class="primary" id="btnClose">סגירת קריאה</button>');
   actions.push('<button class="warn" id="btnWa">שליחה בוואטסאפ</button>');
   actions.push('<button class="ghost" id="btnPrint">🖨️ הדפסה / PDF</button>');
+  actions.push('<button class="ghost" id="btnMail">✉️ שליחה במייל</button>');
   actions.push('<button class="ghost" id="btnBack">חזרה לרשימה</button>');
   html += `<div class="row" style="margin-top:14px">${actions.join('')}</div><div id="closeForm"></div>`;
   $('#v-call').innerHTML = html;
 
   $('#btnBack').onclick = () => show('list');
   $('#btnPrint').onclick = () => printCalls([c]);
+  $('#btnMail').onclick = () => mailCalls([c]);
   $('#btnWa').onclick = () => {
     const t = [`*קריאת שירות #${c.num} – א. הלפרן*`, `📍 ${c.site}${c.site_num ? ' · אתר מס\' ' + c.site_num : ''}${c.region ? ' (' + c.region + ')' : ''}`, `🏢 ${c.company || '—'}`, `📅 ${fmt(c.date)}${c.sched ? ' · מתוכנן ' + fmt(c.sched) : ''}`,
       `📝 ${c.description || ''}`, c.treat ? `🔧 טיפול: ${c.treat}` : '', `סטטוס: ${pending(c) ? 'ממתינה לאישור סגירה' : c.status}`, '', `לפרטים: ${location.origin + location.pathname}`].filter(Boolean).join('\n');
