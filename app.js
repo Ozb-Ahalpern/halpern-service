@@ -81,6 +81,10 @@ async function start(user){
   if (profile.role === 'owner') $('#tabs [data-view="new"]').hidden = true;
   await loadCalls();
   sb.channel('calls').on('postgres_changes', { event: '*', schema: 'public', table: 'calls' }, () => loadCalls()).subscribe();
+  // גיבוי לעדכון חי: רענון כל 20 שניות, ומיד כשחוזרים לאפליקציה
+  setInterval(() => { if (!document.hidden && $('#v-new').hidden) loadCalls(); }, 20000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadCalls(); });
+  window.addEventListener('focus', () => loadCalls());
   show(can('office', 'owner', 'dev') ? 'dash' : 'list');
 }
 
@@ -156,7 +160,7 @@ function filtered(){
   const q = $('#fSearch').value.trim(), st = $('#fStatus').value, rg = $('#fRegion').value;
   return calls.filter(c =>
     (!st || c.status === st) && (!rg || c.region === rg) &&
-    (!q || [c.site, c.company, c.description, c.handler, c.reporter, String(c.num)].join(' ').includes(q)));
+    (!q || [c.site, c.site_num, c.company, c.description, c.handler, c.reporter, String(c.num)].join(' ').includes(q)));
 }
 ['#fSearch', '#fStatus', '#fRegion'].forEach(s => $(s).oninput = renderList);
 
@@ -166,8 +170,8 @@ function renderList(){
   const pending = calls.filter(c => c.close && !c.close.approved && !c.close.returned).length;
   $('#stats').innerHTML = ['לבדיקה', 'בעבודה', 'טופל', 'לא באחריות'].map(s => `<span class="stat">${s}: <b>${count(s)}</b></span>`).join('')
     + (pending && can('office', 'dev') ? `<span class="stat" style="border-color:var(--warn)">ממתינות לאישור סגירה: <b>${pending}</b></span>` : '');
-  $('#listTb').innerHTML = list.length ? list.map(c => `<tr class="click" data-id="${esc(c.id)}"><td class="num">${c.num}</td><td>${fmt(c.date)}</td><td>${esc(c.region)}</td><td>${esc(c.site)}</td><td>${esc(c.company)}</td><td>${esc(c.handler)}</td><td>${badgeFor(c)}</td></tr>`).join('')
-    : '<tr><td colspan="7" class="empty">אין קריאות להצגה.</td></tr>';
+  $('#listTb').innerHTML = list.length ? list.map(c => `<tr class="click" data-id="${esc(c.id)}"><td class="num">${c.num}</td><td>${fmt(c.date)}</td><td>${esc(c.region)}</td><td>${esc(c.site)}</td><td>${esc(c.site_num || '—')}</td><td>${esc(c.company)}</td><td>${esc(c.handler)}</td><td>${badgeFor(c)}</td></tr>`).join('')
+    : '<tr><td colspan="8" class="empty">אין קריאות להצגה.</td></tr>';
   $$('#listTb tr[data-id]').forEach(el => el.onclick = () => openCall(el.dataset.id));
   $('#list').innerHTML = list.length ? list.map(c => `
     <div class="item" data-id="${esc(c.id)}">
@@ -223,7 +227,7 @@ async function renderCall(){
   const cl = c.close;
   const mine = c.created_by === me.id;
   const canEdit = can('office', 'dev') || (can('worker') && mine);
-  const rows = [['חברה', c.company], ['אתר', c.site], ['אזור', c.region], ['תאריך', fmt(c.date)], ['מדווח', c.reporter], ['מטפל', c.handler],
+  const rows = [['חברה', c.company], ['אתר', c.site], ["מס' אתר", c.site_num],['אזור', c.region], ['תאריך', fmt(c.date)], ['מדווח', c.reporter], ['מטפל', c.handler],
     ['מנהל אזור', c.rmgr], ['חיוב', c.charge], ['תאריך מתוכנן', fmt(c.sched)], ['מבצע', c.exec], ['תיאור', c.description], ['מקור', c.source], ['טיפול', c.treat]];
   let html = `<div class="row" style="justify-content:space-between"><h2>#${c.num} · ${esc(c.site)}</h2>${badge(c.status)}</div>
     <div class="kv">${rows.filter(r => r[1]).map(r => `<div>${r[0]}</div><div style="white-space:pre-wrap">${esc(r[1])}</div>`).join('')}</div>
@@ -247,7 +251,7 @@ async function renderCall(){
 
   $('#btnBack').onclick = () => show('list');
   $('#btnWa').onclick = () => {
-    const t = [`*קריאת שירות #${c.num} – א. הלפרן*`, `📍 ${c.site}${c.region ? ' (' + c.region + ')' : ''}`, `🏢 ${c.company || '—'}`, `📅 ${fmt(c.date)}${c.sched ? ' · מתוכנן ' + fmt(c.sched) : ''}`,
+    const t = [`*קריאת שירות #${c.num} – א. הלפרן*`, `📍 ${c.site}${c.site_num ? ' · אתר מס\' ' + c.site_num : ''}${c.region ? ' (' + c.region + ')' : ''}`, `🏢 ${c.company || '—'}`, `📅 ${fmt(c.date)}${c.sched ? ' · מתוכנן ' + fmt(c.sched) : ''}`,
       `📝 ${c.description || ''}`, c.treat ? `🔧 טיפול: ${c.treat}` : '', `סטטוס: ${pending(c) ? 'ממתינה לאישור סגירה' : c.status}`, '', `לפרטים: ${location.origin + location.pathname}`].filter(Boolean).join('\n');
     window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
   };
@@ -279,6 +283,15 @@ async function saveCall(id, patch, msg){
   toast(msg); await loadCalls();
 }
 
+// התראה במייל לעוז ולבק אופיס על קריאה שנפתחה באפליקציה (דרך טופס התראות ב-Jotform)
+function notifyNew(c){
+  const f = new FormData();
+  [['q1_callNum', c.num], ['q2_site', c.site], ['q3_siteNum', c.site_num], ['q4_company', c.company], ['q5_region', c.region],
+   ['q6_openedBy', profile?.full_name], ['q7_desc', c.description], ['q8_link', location.origin + location.pathname]]
+    .forEach(([k, v]) => f.append(k, v ?? ''));
+  fetch('https://submit.jotform.com/submit/263392380101449/', { method: 'POST', body: f, mode: 'no-cors' }).catch(() => {});
+}
+
 // ---------- טופס פתיחה / עריכה ----------
 function resetForm(){
   const f = $('#callForm'); f.reset(); f.date.value = today();
@@ -287,7 +300,7 @@ function resetForm(){
 }
 function fillForm(c){
   const f = $('#callForm');
-  ['date', 'company', 'site', 'region', 'reporter', 'handler', 'rmgr', 'charge', 'status', 'sched', 'exec', 'description', 'source', 'treat']
+  ['date', 'company', 'site', 'site_num', 'region', 'reporter', 'handler', 'rmgr', 'charge', 'status', 'sched', 'exec', 'description', 'source', 'treat']
     .forEach(k => { if (f[k]) f[k].value = c[k] ?? ''; });
   $('#formTitle').textContent = `עריכת קריאה #${c.num}`;
 }
@@ -310,6 +323,7 @@ $('#callForm').onsubmit = async e => {
       if (error) throw error;
       const photos = await uploadPhotos($('#newPhotos').files, data.id);
       if (photos.length) await sb.from('calls').update({ photos }).eq('id', data.id);
+      notifyNew(data);
       toast(`קריאה #${data.num} נפתחה`); await loadCalls(); show('list');
     }
   } catch (err) { toast('השמירה נכשלה: ' + err.message); }
@@ -326,7 +340,7 @@ function renderReport(){
 }
 ['#rFrom', '#rTo'].forEach(s => $(s).onchange = renderReport);
 $('#btnExport').onclick = () => {
-  const cols = [['num', 'מספר'], ['date', 'תאריך'], ['company', 'חברה'], ['site', 'אתר'], ['region', 'אזור'], ['reporter', 'מדווח'], ['handler', 'מטפל'], ['rmgr', 'מנהל אזור'],
+  const cols = [['num', 'מספר'], ['date', 'תאריך'], ['company', 'חברה'], ['site', 'אתר'], ['site_num', "מס' אתר"], ['region', 'אזור'], ['reporter', 'מדווח'], ['handler', 'מטפל'], ['rmgr', 'מנהל אזור'],
     ['status', 'סטטוס'], ['charge', 'חיוב'], ['sched', 'מתוכנן'], ['exec', 'מבצע'], ['description', 'תיאור'], ['source', 'מקור'], ['treat', 'טיפול']];
   const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
   const lines = [cols.map(c => q(c[1])).concat([q('תאריך סגירה'), q('תיאור סגירה'), q('אושר')]).join(',')];

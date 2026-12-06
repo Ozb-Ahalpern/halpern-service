@@ -79,7 +79,7 @@
       <select id="fRegion"><option value="">כל האזורים</option></select>
     </div>
     <div id="stats" class="stats"></div>
-    <div class="only-wide tbl scroll"><table><thead><tr><th>מס'</th><th>תאריך</th><th>אזור</th><th>אתר</th><th>חברה</th><th>מטפל</th><th>סטטוס</th></tr></thead><tbody id="listTb"></tbody></table></div>
+    <div class="only-wide tbl scroll"><table><thead><tr><th>מס'</th><th>תאריך</th><th>אזור</th><th>אתר</th><th>מס' אתר</th><th>חברה</th><th>מטפל</th><th>סטטוס</th></tr></thead><tbody id="listTb"></tbody></table></div>
     <div id="list" class="only-narrow"></div>
   </section>
 
@@ -91,6 +91,7 @@
         <label>תאריך<input name="date" type="date" required></label>
         <label>חברה / לקוח<input name="company" required></label>
         <label>אתר / כתובת<input name="site" required></label>
+        <label>מס' אתר<input name="site_num"></label>
         <label>אזור<select name="region"><option>תל אביב</option><option>מרכז</option><option>שרון</option><option>צפון</option><option>דרום</option><option>ירושלים</option></select></label>
         <label>מדווח (שם וטלפון)<input name="reporter"></label>
         <label>מטפל<input name="handler"></label>
