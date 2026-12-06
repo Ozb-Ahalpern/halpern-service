@@ -85,7 +85,7 @@ async function start(user){
   $('#tabs').hidden = false;
   $$('#tabs [data-roles]').forEach(b => b.hidden = !b.dataset.roles.split(',').includes(profile.role));
   if (profile.role === 'owner') $('#tabs [data-view="new"]').hidden = true;
-  await loadCalls();
+  await loadCalls(); loadSites();
   sb.channel('calls').on('postgres_changes', { event: '*', schema: 'public', table: 'calls' }, () => loadCalls()).subscribe();
   // גיבוי לעדכון חי: רענון כל 20 שניות, ומיד כשחוזרים לאפליקציה
   setInterval(() => { if (!document.hidden && $('#v-new').hidden) loadCalls(); }, 20000);
@@ -388,9 +388,68 @@ function notifyNew(c){
   fetch('https://submit.jotform.com/submit/263392380101449/', { method: 'POST', body: f, mode: 'no-cors' }).catch(() => {});
 }
 
+// ---------- אתרים פתוחים / סגורים ----------
+let sites = [], pickedSite = null, suggIdx = -1;
+async function loadSites(){
+  const all = []; let from = 0;
+  while (true) {
+    const { data, error } = await sb.from('sites').select('site_num,company,site_name,address').eq('active', true).range(from, from + 999);
+    if (error || !data?.length) break;
+    all.push(...data); if (data.length < 1000) break; from += 1000;
+  }
+  sites = all;
+}
+const norm = v => String(v ?? '').toLowerCase().replace(/[\u0591-\u05C7"'׳״.\-]/g, '').trim();
+function siteMatches(q){
+  q = norm(q); if (!q) return [];
+  const starts = [], contains = [];
+  for (const x of sites) {
+    const fields = [x.company, x.site_name, x.site_num, x.address].map(norm);
+    if (fields.some(f => f.startsWith(q) || f.split(/\s+/).some(w => w.startsWith(q)))) starts.push(x);
+    else if (fields.some(f => f.includes(q))) contains.push(x);
+    if (starts.length >= 15) break;
+  }
+  return [...starts, ...contains].slice(0, 15);
+}
+function isOpenSite(){ return $('#callForm').querySelector('[name=site_open]:checked')?.value === '1'; }
+function applySiteMode(){
+  const open = isOpenSite(), f = $('#callForm');
+  $('#sitePick').hidden = !open;
+  ['company', 'site', 'site_num'].forEach(k => { f[k].readOnly = open; });
+  if (open && !sites.length) $('#siteChosen').textContent = 'רשימת האתרים הפתוחים עדיין ריקה – אפשר לבחור "אתר סגור" ולמלא ידנית.';
+  else if (!pickedSite) $('#siteChosen').textContent = '';
+}
+function pickSite(x){
+  pickedSite = x; const f = $('#callForm');
+  f.company.value = x.company || ''; f.site.value = x.site_name || x.address || ''; f.site_num.value = x.site_num || '';
+  $('#siteSearch').value = [x.company, x.site_name].filter(Boolean).join(' – ');
+  $('#siteChosen').textContent = `נבחר: ${x.company || ''} · ${x.site_name || ''} · אתר ${x.site_num}`;
+  $('#siteSugg').hidden = true;
+}
+function renderSugg(){
+  const list = siteMatches($('#siteSearch').value), box = $('#siteSugg');
+  suggIdx = -1;
+  if (!list.length) { box.hidden = !$('#siteSearch').value; box.innerHTML = '<p class="hint" style="padding:10px">לא נמצא אתר. אם הוא לא ברשימה – לבחור "אתר סגור".</p>'; return; }
+  box.innerHTML = list.map((x, i) => `<button type="button" data-i="${i}"><b>${esc(x.company || '—')}</b> · ${esc(x.site_name || '')}<small>אתר ${esc(x.site_num)}${x.address ? ' · ' + esc(x.address) : ''}</small></button>`).join('');
+  box.hidden = false;
+  box.querySelectorAll('button').forEach(b => b.onmousedown = e => { e.preventDefault(); pickSite(list[+b.dataset.i]); });
+  box._list = list;
+}
+$('#siteSearch').oninput = () => { pickedSite = null; $('#siteChosen').textContent = ''; renderSugg(); };
+$('#siteSearch').onkeydown = e => {
+  const box = $('#siteSugg'), btns = [...box.querySelectorAll('button')];
+  if (!btns.length) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); suggIdx = (suggIdx + (e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length; btns.forEach((b, i) => b.classList.toggle('on', i === suggIdx)); btns[suggIdx].scrollIntoView({ block: 'nearest' }); }
+  if (e.key === 'Enter') { e.preventDefault(); pickSite(box._list[Math.max(0, suggIdx)]); }
+};
+$('#siteSearch').onblur = () => setTimeout(() => $('#siteSugg').hidden = true, 150);
+$$('#callForm [name=site_open]').forEach(r => r.onchange = () => { pickedSite = null; $('#siteSearch').value = ''; applySiteMode(); });
+
 // ---------- טופס פתיחה / עריכה ----------
 function resetForm(){
   const f = $('#callForm'); f.reset(); f.date.value = today();
+  pickedSite = null; $('#siteSearch').value = ''; $('#siteChosen').textContent = '';
+  f.querySelector(`[name=site_open][value="${sites.length ? 1 : 0}"]`).checked = true; applySiteMode();
   f.handler.value = profile?.full_name || '';
   $('#formTitle').textContent = 'קריאה חדשה';
 }
@@ -398,6 +457,12 @@ function fillForm(c){
   const f = $('#callForm');
   ['date', 'company', 'site', 'site_num', 'region', 'reporter', 'handler', 'rmgr', 'charge', 'status', 'sched', 'exec', 'description', 'source', 'treat']
     .forEach(k => { if (f[k]) f[k].value = c[k] ?? ''; });
+  const open = c.site_open ?? sites.some(x => x.site_num === c.site_num);
+  f.querySelector(`[name=site_open][value="${open ? 1 : 0}"]`).checked = true;
+  pickedSite = open ? (sites.find(x => x.site_num === c.site_num) || { site_num: c.site_num, company: c.company, site_name: c.site }) : null;
+  applySiteMode();
+  $('#siteSearch').value = open ? [c.company, c.site].filter(Boolean).join(' – ') : '';
+  $('#siteChosen').textContent = open && c.site_num ? `נבחר: ${c.company || ''} · ${c.site || ''} · אתר ${c.site_num}` : '';
   $('#formTitle').textContent = `עריכת קריאה #${c.num}`;
 }
 $('#btnCancelForm').onclick = () => { const back = editing; editing = null; back ? (show('call'), renderCall()) : show('list'); };
@@ -405,6 +470,8 @@ $('#callForm').onsubmit = async e => {
   e.preventDefault();
   const f = e.target, btn = f.querySelector('[type=submit]'); btn.disabled = true;
   const rec = Object.fromEntries(new FormData(f));
+  rec.site_open = rec.site_open === '1';
+  if (rec.site_open && !pickedSite) { toast('בחרו אתר מהרשימה, או סמנו "אתר סגור"'); btn.disabled = false; $('#siteSearch').focus(); return; }
   ['sched', 'date'].forEach(k => { if (!rec[k]) rec[k] = null; });
   try {
     if (editing) {

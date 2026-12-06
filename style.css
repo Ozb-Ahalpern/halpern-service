@@ -117,3 +117,15 @@ td select{min-height:36px;padding:4px 8px;font-size:15px;width:auto}
 .pimgs.g1 img{height:70mm}.pimgs.g2 img{height:52mm}.pimgs.g3 img{height:40mm}
 .pnone{color:#8a949e;margin:0}
 .pfoot{display:flex;justify-content:space-between;gap:10px;margin-top:auto;padding-top:8px;border-top:1px solid #d5dbe1;color:#5d6873}
+
+/* אתר פתוח / סגור + חיפוש אתרים */
+.seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:4px;gap:4px;margin-bottom:12px}
+.seg label{flex-direction:row;align-items:center;gap:6px;margin:0;padding:8px 16px;border-radius:9px;cursor:pointer;color:var(--ink);font-weight:600}
+.seg label:has(input:checked){background:var(--blue);color:#fff}
+.seg input{width:auto;min-height:0;margin:0}
+.sitepick{position:relative;max-width:620px}
+.sugg{position:absolute;top:100%;right:0;left:0;margin-top:-8px;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0002;z-index:6;max-height:320px;overflow:auto}
+.sugg button{display:block;width:100%;text-align:start;background:none;border:0;border-bottom:1px solid var(--line);padding:10px 12px}
+.sugg button:hover,.sugg button.on{background:var(--blue2)}
+.sugg b{color:var(--blue)}.sugg small{display:block;color:var(--mute)}
+input[readonly]{background:var(--blue2);color:var(--ink)}

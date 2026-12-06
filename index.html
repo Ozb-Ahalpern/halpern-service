@@ -92,6 +92,17 @@
   <section id="v-new" class="card" hidden>
     <h2 id="formTitle">קריאה חדשה</h2>
     <form id="callForm">
+      <div class="seg" role="radiogroup" aria-label="סוג אתר">
+        <label><input type="radio" name="site_open" value="1" checked> אתר פתוח</label>
+        <label><input type="radio" name="site_open" value="0"> אתר סגור</label>
+      </div>
+      <div id="sitePick" class="sitepick">
+        <label>חיפוש אתר – חברת בנייה, שם אתר או מס' אתר
+          <input id="siteSearch" autocomplete="off" placeholder="מתחילים להקליד, למשל: א…">
+        </label>
+        <div id="siteSugg" class="sugg" hidden></div>
+        <p class="hint" id="siteChosen"></p>
+      </div>
       <div class="grid">
         <label>תאריך<input name="date" type="date" required></label>
         <label>חברה / לקוח<input name="company" required></label>
