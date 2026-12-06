@@ -40,11 +40,35 @@ $('#btnLogin').onclick = async () => {
   if (res.error) { $('#lMsg').textContent = res.error.message; return; }
   if (signup && !res.data.session) { $('#lMsg').style.color = 'var(--ok)'; $('#lMsg').textContent = 'נשלח אליך מייל לאישור. אחרי האישור נכנסים כאן.'; }
 };
-$('#btnMenu').onclick = () => { $('#menu').hidden = !$('#menu').hidden; };
+const okMsg = (el, t) => { el.style.color = 'var(--ok)'; el.textContent = t; };
+const badMsg = (el, t) => { el.style.color = 'var(--bad)'; el.textContent = t; };
+$('#btnForgot').onclick = async () => {
+  const email = $('#lEmail').value.trim();
+  if (!email) { badMsg($('#lMsg'), 'כתוב קודם את המייל, ואז לחץ שוב על "שכחתי סיסמה"'); return; }
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  if (error) badMsg($('#lMsg'), error.message);
+  else okMsg($('#lMsg'), 'נשלח אליך מייל עם קישור לבחירת סיסמה חדשה. הקישור עובד פעם אחת.');
+};
+let recovering = false;
+$('#btnSetPass').onclick = async () => {
+  const p = $('#rPass').value;
+  if (p.length < 8) { badMsg($('#rMsg'), 'לפחות 8 תווים'); return; }
+  if (p !== $('#rPass2').value) { badMsg($('#rMsg'), 'הסיסמאות לא זהות'); return; }
+  const { error } = await sb.auth.updateUser({ password: p });
+  if (error) { badMsg($('#rMsg'), error.message); return; }
+  recovering = false; history.replaceState(null, '', location.pathname);
+  toast('הסיסמה עודכנה'); const { data } = await sb.auth.getUser(); start(data.user);
+};
+$('#btnMenu').onclick =() => { $('#menu').hidden = !$('#menu').hidden; };
 $('#btnLogout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 $$('#tabs button').forEach(b => b.onclick = () => { editing = null; show(b.dataset.view); });
 
-sb.auth.onAuthStateChange((_e, session) => { if (session?.user && session.user.id !== me?.id) start(session.user); });
+sb.auth.onAuthStateChange((event, session) => {
+  if (event === 'PASSWORD_RECOVERY') { recovering = true; $$('main > section').forEach(s => s.hidden = s.id !== 'v-reset'); return; }
+  if (!recovering && session?.user && session.user.id !== me?.id) start(session.user);
+});
+if (location.hash.includes('type=recovery')) recovering = true;
+if (location.hash.includes('error_code=otp_expired')) setTimeout(() => badMsg($('#lMsg'), 'הקישור מהמייל כבר נוצל או פג תוקף. אפשר להיכנס רגיל, או לבקש קישור חדש.'), 300);
 
 async function start(user){
   me = user;
@@ -262,6 +286,7 @@ async function renderUsers(){
 // ---------- הפעלה ----------
 (async () => {
   const { data } = await sb.auth.getSession();
+  if (recovering) { $$('main > section').forEach(s => s.hidden = s.id !== 'v-reset'); return; }
   if (data.session) start(data.session.user); else show('login');
 })();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
