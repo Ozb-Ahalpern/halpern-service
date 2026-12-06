@@ -211,7 +211,8 @@ async function photosHtml(list){
       const { data } = await sb.storage.from('photos').createSignedUrl(p.path, 3600);
       return data ? `<a href="${data.signedUrl}" target="_blank"><img src="${data.signedUrl}" alt=""></a>` : '';
     }
-    return '<div class="ph">תמונה מהמערכת הקודמת – בהעברה</div>';
+    if (p.url) return `<a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(p.url)}" alt="" onerror="this.outerHTML='<div class=ph>תמונה ב-Jotform – לחיצה לפתיחה</div>'"></a>`;
+    return '<div class="ph">תמונה לא זמינה</div>';
   }));
   return `<div class="photos">${parts.join('')}</div>`;
 }
