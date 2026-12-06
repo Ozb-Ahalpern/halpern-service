@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>הלפרן שירות</title>
+<meta name="theme-color" content="#1d3f9a">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="הלפרן שירות">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <img src="logo.png" alt="א. הלפרן" class="logo">
+  <div class="title">קריאות שירות</div>
+  <button id="btnMenu" class="ghost" hidden>☰</button>
+</header>
+
+<nav id="tabs" class="tabs" hidden>
+  <button data-view="list" class="on">קריאות</button>
+  <button data-view="new">קריאה חדשה</button>
+  <button data-view="report" data-roles="office,owner,dev">דוחות</button>
+  <button data-view="users" data-roles="dev">משתמשים</button>
+</nav>
+
+<main>
+  <!-- כניסה -->
+  <section id="v-login" class="card narrow" hidden>
+    <h2>כניסה</h2>
+    <label>מייל<input id="lEmail" type="email" autocomplete="email" dir="ltr"></label>
+    <label>סיסמה<input id="lPass" type="password" autocomplete="current-password" dir="ltr"></label>
+    <label id="lNameWrap" hidden>שם מלא<input id="lName" autocomplete="name"></label>
+    <button id="btnLogin" class="primary">כניסה</button>
+    <button id="btnToggle" class="link">משתמש חדש? הרשמה</button>
+    <p id="lMsg" class="msg"></p>
+  </section>
+
+  <!-- רשימה -->
+  <section id="v-list" hidden>
+    <div class="filters">
+      <input id="fSearch" placeholder="חיפוש: אתר, חברה, תיאור…">
+      <select id="fStatus">
+        <option value="">כל הסטטוסים</option>
+        <option>לבדיקה</option><option>בעבודה</option><option>טופל</option><option>לא באחריות</option>
+      </select>
+      <select id="fRegion"><option value="">כל האזורים</option></select>
+    </div>
+    <div id="stats" class="stats"></div>
+    <div id="list"></div>
+  </section>
+
+  <!-- קריאה חדשה / עריכה -->
+  <section id="v-new" class="card" hidden>
+    <h2 id="formTitle">קריאה חדשה</h2>
+    <form id="callForm">
+      <div class="grid">
+        <label>תאריך<input name="date" type="date" required></label>
+        <label>חברה / לקוח<input name="company" required></label>
+        <label>אתר / כתובת<input name="site" required></label>
+        <label>אזור<select name="region"><option>תל אביב</option><option>מרכז</option><option>שרון</option><option>צפון</option><option>דרום</option><option>ירושלים</option></select></label>
+        <label>מדווח (שם וטלפון)<input name="reporter"></label>
+        <label>מטפל<input name="handler"></label>
+        <label>מנהל אזור<input name="rmgr"></label>
+        <label>חיוב<select name="charge"><option>באחריות</option><option>בתשלום</option><option value="">לא נקבע</option></select></label>
+        <label>סטטוס<select name="status"><option>לבדיקה</option><option>בעבודה</option><option>טופל</option><option>לא באחריות</option></select></label>
+        <label>תאריך מתוכנן<input name="sched" type="date"></label>
+        <label>מבצע<input name="exec"></label>
+      </div>
+      <label>תיאור התקלה<textarea name="description" rows="3" required></textarea></label>
+      <label>מקור הנזילה<textarea name="source" rows="2"></textarea></label>
+      <label>טיפול נדרש<textarea name="treat" rows="2"></textarea></label>
+      <label>תמונות<input id="newPhotos" type="file" accept="image/*" multiple capture="environment"></label>
+      <div class="row">
+        <button class="primary" type="submit">שמירה</button>
+        <button type="button" id="btnCancelForm" class="ghost">ביטול</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- פרטי קריאה -->
+  <section id="v-call" class="card" hidden></section>
+
+  <!-- דוחות -->
+  <section id="v-report" class="card" hidden>
+    <h2>דוחות</h2>
+    <div class="row">
+      <label>מתאריך<input id="rFrom" type="date"></label>
+      <label>עד<input id="rTo" type="date"></label>
+      <button id="btnExport" class="primary">הורדה לאקסל</button>
+    </div>
+    <div id="reportBody"></div>
+  </section>
+
+  <!-- משתמשים -->
+  <section id="v-users" class="card" hidden>
+    <h2>משתמשים והרשאות</h2>
+    <p class="hint">כל מי שנרשם מקבל "מנהל עבודה". כאן משנים תפקיד.</p>
+    <div id="usersBody"></div>
+  </section>
+</main>
+
+<div id="menu" class="menu" hidden>
+  <div id="whoami"></div>
+  <button id="btnLogout">יציאה</button>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

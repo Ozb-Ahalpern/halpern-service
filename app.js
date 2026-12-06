@@ -1,0 +1,267 @@
+// הלפרן שירות – אפליקציית קריאות שירות
+const sb = supabase.createClient(APP_CONFIG.supabaseUrl, APP_CONFIG.supabaseKey);
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today = () => new Date().toISOString().slice(0, 10);
+const fmt = d => d ? d.split('-').reverse().join('.') : '';
+const ROLE_NAMES = {worker:'מנהל עבודה', office:'בק אופיס', owner:'בעל החברה', dev:'מפתח'};
+
+let me = null, profile = null, calls = [], current = null, editing = null, signup = false;
+
+function toast(t){ const el=$('#toast'); el.textContent=t; el.hidden=false; clearTimeout(toast.t); toast.t=setTimeout(()=>el.hidden=true,2600); }
+function can(...roles){ return profile && roles.includes(profile.role); }
+
+function show(view){
+  $$('main > section').forEach(s => s.hidden = s.id !== 'v-' + view);
+  $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+  if (view === 'list') renderList();
+  if (view === 'report') renderReport();
+  if (view === 'users') renderUsers();
+  if (view === 'new' && !editing) resetForm();
+  window.scrollTo(0, 0);
+}
+
+// ---------- כניסה ----------
+$('#btnToggle').onclick = () => {
+  signup = !signup;
+  $('#lNameWrap').hidden = !signup;
+  $('#btnLogin').textContent = signup ? 'הרשמה' : 'כניסה';
+  $('#btnToggle').textContent = signup ? 'יש לי משתמש – כניסה' : 'משתמש חדש? הרשמה';
+  $('#lPass').autocomplete = signup ? 'new-password' : 'current-password';
+};
+$('#btnLogin').onclick = async () => {
+  const email = $('#lEmail').value.trim(), password = $('#lPass').value;
+  $('#lMsg').textContent = '';
+  if (!email || !password) { $('#lMsg').textContent = 'צריך מייל וסיסמה'; return; }
+  const res = signup
+    ? await sb.auth.signUp({ email, password, options: { data: { full_name: $('#lName').value.trim() } } })
+    : await sb.auth.signInWithPassword({ email, password });
+  if (res.error) { $('#lMsg').textContent = res.error.message; return; }
+  if (signup && !res.data.session) { $('#lMsg').style.color = 'var(--ok)'; $('#lMsg').textContent = 'נשלח אליך מייל לאישור. אחרי האישור נכנסים כאן.'; }
+};
+$('#btnMenu').onclick = () => { $('#menu').hidden = !$('#menu').hidden; };
+$('#btnLogout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$$('#tabs button').forEach(b => b.onclick = () => { editing = null; show(b.dataset.view); });
+
+sb.auth.onAuthStateChange((_e, session) => { if (session?.user && session.user.id !== me?.id) start(session.user); });
+
+async function start(user){
+  me = user;
+  const { data } = await sb.from('profiles').select('*').eq('id', user.id).single();
+  profile = data || { role: 'worker', full_name: user.email };
+  $('#whoami').innerHTML = `<b>${esc(profile.full_name || user.email)}</b><br><span class="hint">${ROLE_NAMES[profile.role]}</span>`;
+  $('#btnMenu').hidden = false; $('#tabs').hidden = false;
+  $$('#tabs [data-roles]').forEach(b => b.hidden = !b.dataset.roles.split(',').includes(profile.role));
+  if (profile.role === 'owner') $('#tabs [data-view="new"]').hidden = true;
+  await loadCalls();
+  sb.channel('calls').on('postgres_changes', { event: '*', schema: 'public', table: 'calls' }, () => loadCalls()).subscribe();
+  show('list');
+}
+
+// ---------- נתונים ----------
+async function loadCalls(){
+  const { data, error } = await sb.from('calls').select('*').order('num', { ascending: false });
+  if (error) { toast('לא הצלחתי לטעון קריאות'); return; }
+  calls = data;
+  const regions = [...new Set(calls.map(c => c.region).filter(Boolean))];
+  const sel = $('#fRegion'), cur = sel.value;
+  sel.innerHTML = '<option value="">כל האזורים</option>' + regions.map(r => `<option>${esc(r)}</option>`).join('');
+  sel.value = cur;
+  if (!$('#v-list').hidden) renderList();
+  if (current && !$('#v-call').hidden) { current = calls.find(c => c.id === current.id) || current; renderCall(); }
+}
+
+function badge(s){ return `<span class="badge b-${esc((s||'').split(' ')[0])}">${esc(s || '—')}</span>`; }
+
+function filtered(){
+  const q = $('#fSearch').value.trim(), st = $('#fStatus').value, rg = $('#fRegion').value;
+  return calls.filter(c =>
+    (!st || c.status === st) && (!rg || c.region === rg) &&
+    (!q || [c.site, c.company, c.description, c.handler, c.reporter, String(c.num)].join(' ').includes(q)));
+}
+['#fSearch', '#fStatus', '#fRegion'].forEach(s => $(s).oninput = renderList);
+
+function renderList(){
+  const list = filtered();
+  const count = s => calls.filter(c => c.status === s).length;
+  const pending = calls.filter(c => c.close && !c.close.approved && !c.close.returned).length;
+  $('#stats').innerHTML = ['לבדיקה', 'בעבודה', 'טופל', 'לא באחריות'].map(s => `<span class="stat">${s}: <b>${count(s)}</b></span>`).join('')
+    + (pending && can('office', 'dev') ? `<span class="stat" style="border-color:var(--warn)">ממתינות לאישור סגירה: <b>${pending}</b></span>` : '');
+  $('#list').innerHTML = list.length ? list.map(c => `
+    <div class="item" data-id="${esc(c.id)}">
+      <div class="h"><span>#${c.num} · ${esc(c.site)}</span>${badge(c.status)}</div>
+      <div class="s">${esc(c.company)} · ${esc(c.region)} · ${fmt(c.date)}${c.handler ? ' · מטפל: ' + esc(c.handler) : ''}</div>
+      <div class="s">${esc((c.description || '').slice(0, 120))}</div>
+      ${c.close && !c.close.approved && !c.close.returned ? '<div class="s" style="color:var(--warn)">⏳ סגירה ממתינה לאישור</div>' : ''}
+    </div>`).join('') : '<p class="hint">אין קריאות להצגה.</p>';
+  $$('#list .item').forEach(el => el.onclick = () => { current = calls.find(c => c.id === el.dataset.id); show('call'); renderCall(); });
+}
+
+// ---------- תמונות ----------
+async function uploadPhotos(files, callKey){
+  const out = [];
+  for (const f of files) {
+    const blob = await shrink(f);
+    const path = `${callKey}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+    const { error } = await sb.storage.from('photos').upload(path, blob, { contentType: 'image/jpeg' });
+    if (error) { toast('העלאת תמונה נכשלה'); continue; }
+    out.push({ path });
+  }
+  return out;
+}
+function shrink(file, max = 1600){
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(b => res(b || file), 'image/jpeg', 0.82);
+    };
+    img.onerror = () => res(file);
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function photosHtml(list){
+  if (!list?.length) return '<p class="hint">אין תמונות</p>';
+  const parts = await Promise.all(list.map(async p => {
+    if (p.path) {
+      const { data } = await sb.storage.from('photos').createSignedUrl(p.path, 3600);
+      return data ? `<a href="${data.signedUrl}" target="_blank"><img src="${data.signedUrl}" alt=""></a>` : '';
+    }
+    return '<div class="ph">תמונה מהמערכת הקודמת – בהעברה</div>';
+  }));
+  return `<div class="photos">${parts.join('')}</div>`;
+}
+
+// ---------- פרטי קריאה ----------
+async function renderCall(){
+  const c = current; if (!c) return;
+  const cl = c.close;
+  const mine = c.created_by === me.id;
+  const canEdit = can('office', 'dev') || (can('worker') && mine);
+  const rows = [['חברה', c.company], ['אתר', c.site], ['אזור', c.region], ['תאריך', fmt(c.date)], ['מדווח', c.reporter], ['מטפל', c.handler],
+    ['מנהל אזור', c.rmgr], ['חיוב', c.charge], ['תאריך מתוכנן', fmt(c.sched)], ['מבצע', c.exec], ['תיאור', c.description], ['מקור', c.source], ['טיפול', c.treat]];
+  let html = `<div class="row" style="justify-content:space-between"><h2>#${c.num} · ${esc(c.site)}</h2>${badge(c.status)}</div>
+    <div class="kv">${rows.filter(r => r[1]).map(r => `<div>${r[0]}</div><div style="white-space:pre-wrap">${esc(r[1])}</div>`).join('')}</div>
+    <b>תמונות מהפתיחה</b>${await photosHtml(c.photos)}`;
+  if (cl) {
+    html += `<div class="box"><b>סגירת הקריאה</b> ${cl.approved ? '✅ אושרה' : cl.returned ? '↩️ הוחזרה לטיפול' : '⏳ ממתינה לאישור'}
+      <div class="kv"><div>נסגרה ע"י</div><div>${esc(cl.by)} · ${fmt(cl.date)}</div><div>תוצאה</div><div>${esc(cl.res)}</div>
+      ${cl.hand ? `<div>נמסר ל</div><div>${esc(cl.hand)}</div>` : ''}<div>תיאור</div><div style="white-space:pre-wrap">${esc(cl.desc)}</div>
+      ${cl.approved ? `<div>אושרה ע"י</div><div>${esc(cl.approvedBy)} · ${fmt(cl.approvedAt)}</div>` : ''}
+      ${cl.rev ? `<div>הערת חזרה</div><div>${esc(cl.rev)}</div>` : ''}</div>${await photosHtml(cl.photos)}
+      ${!cl.approved && !cl.returned && can('office', 'dev') ? `<div class="row"><button class="primary" id="btnApprove">אישור סגירה</button>
+        <input id="revNote" placeholder="סיבת החזרה (לא חובה)" style="flex:1"><button class="ghost" id="btnReturn">החזרה לטיפול</button></div>` : ''}</div>`;
+  }
+  const actions = [];
+  if (canEdit) actions.push('<button class="ghost" id="btnEdit">עריכה</button>');
+  if (canEdit && (!cl || cl.returned) && c.status !== 'טופל') actions.push('<button class="primary" id="btnClose">סגירת קריאה</button>');
+  actions.push('<button class="ghost" id="btnBack">חזרה לרשימה</button>');
+  html += `<div class="row" style="margin-top:14px">${actions.join('')}</div><div id="closeForm"></div>`;
+  $('#v-call').innerHTML = html;
+
+  $('#btnBack').onclick = () => show('list');
+  $('#btnEdit') && ($('#btnEdit').onclick = () => { editing = c; fillForm(c); show('new'); });
+  $('#btnClose') && ($('#btnClose').onclick = openCloseForm);
+  $('#btnApprove') && ($('#btnApprove').onclick = () => saveCall(c.id, { status: 'טופל', close: { ...cl, approved: true, approvedBy: profile.full_name, approvedAt: today() } }, 'הסגירה אושרה'));
+  $('#btnReturn') && ($('#btnReturn').onclick = () => saveCall(c.id, { status: 'בעבודה', close: { ...cl, returned: true, rev: $('#revNote').value.trim() } }, 'הקריאה הוחזרה לטיפול'));
+}
+
+function openCloseForm(){
+  $('#closeForm').innerHTML = `<div class="box"><b>סגירת קריאה</b>
+    <label>מה בוצע<textarea id="cDesc" rows="3"></textarea></label>
+    <label>תוצאה<select id="cRes"><option>טופל במלואו</option><option>טופל חלקית</option><option>לא ניתן לטפל</option></select></label>
+    <label>נמסר ל (שם ותפקיד)<input id="cHand"></label>
+    <label>תמונות אחרי הטיפול<input id="cPhotos" type="file" accept="image/*" multiple capture="environment"></label>
+    <button class="primary" id="cSave">שליחה לאישור</button></div>`;
+  $('#cSave').onclick = async () => {
+    const desc = $('#cDesc').value.trim(); if (!desc) { toast('צריך לכתוב מה בוצע'); return; }
+    $('#cSave').disabled = true;
+    const photos = await uploadPhotos($('#cPhotos').files, current.id + '/close');
+    const close = { by: profile.full_name, date: today(), desc, res: $('#cRes').value, hand: $('#cHand').value.trim(), photos, approved: false, returned: false, rev: '' };
+    await saveCall(current.id, { close }, 'הסגירה נשלחה לאישור');
+  };
+}
+
+async function saveCall(id, patch, msg){
+  const { error } = await sb.from('calls').update(patch).eq('id', id);
+  if (error) { toast('השמירה נכשלה: ' + error.message); return; }
+  toast(msg); await loadCalls();
+}
+
+// ---------- טופס פתיחה / עריכה ----------
+function resetForm(){
+  const f = $('#callForm'); f.reset(); f.date.value = today();
+  f.handler.value = profile?.full_name || '';
+  $('#formTitle').textContent = 'קריאה חדשה';
+}
+function fillForm(c){
+  const f = $('#callForm');
+  ['date', 'company', 'site', 'region', 'reporter', 'handler', 'rmgr', 'charge', 'status', 'sched', 'exec', 'description', 'source', 'treat']
+    .forEach(k => { if (f[k]) f[k].value = c[k] ?? ''; });
+  $('#formTitle').textContent = `עריכת קריאה #${c.num}`;
+}
+$('#btnCancelForm').onclick = () => { const back = editing; editing = null; back ? (show('call'), renderCall()) : show('list'); };
+$('#callForm').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, btn = f.querySelector('[type=submit]'); btn.disabled = true;
+  const rec = Object.fromEntries(new FormData(f));
+  ['sched', 'date'].forEach(k => { if (!rec[k]) rec[k] = null; });
+  try {
+    if (editing) {
+      const add = await uploadPhotos($('#newPhotos').files, editing.id);
+      rec.photos = [...(editing.photos || []), ...add];
+      const { error } = await sb.from('calls').update(rec).eq('id', editing.id);
+      if (error) throw error;
+      current = { ...editing, ...rec }; editing = null; toast('הקריאה עודכנה'); await loadCalls(); show('call'); renderCall();
+    } else {
+      rec.filled_by = profile.full_name;
+      const { data, error } = await sb.from('calls').insert(rec).select().single();
+      if (error) throw error;
+      const photos = await uploadPhotos($('#newPhotos').files, data.id);
+      if (photos.length) await sb.from('calls').update({ photos }).eq('id', data.id);
+      toast(`קריאה #${data.num} נפתחה`); await loadCalls(); show('list');
+    }
+  } catch (err) { toast('השמירה נכשלה: ' + err.message); }
+  finally { btn.disabled = false; }
+};
+
+// ---------- דוחות ----------
+function inRange(c){ const a = $('#rFrom').value, b = $('#rTo').value; return (!a || c.date >= a) && (!b || c.date <= b); }
+function renderReport(){
+  const rows = calls.filter(inRange);
+  const group = key => Object.entries(rows.reduce((m, c) => (m[c[key] || '—'] = (m[c[key] || '—'] || 0) + 1, m), {})).sort((a, b) => b[1] - a[1]);
+  const table = (title, key) => `<h3>${title}</h3><table><tr><th>${title}</th><th>קריאות</th></tr>${group(key).map(([k, n]) => `<tr><td>${esc(k)}</td><td>${n}</td></tr>`).join('')}</table>`;
+  $('#reportBody').innerHTML = `<p>סה"כ <b>${rows.length}</b> קריאות בטווח.</p>` + table('סטטוס', 'status') + table('אזור', 'region') + table('חברה', 'company') + table('מטפל', 'handler');
+}
+['#rFrom', '#rTo'].forEach(s => $(s).onchange = renderReport);
+$('#btnExport').onclick = () => {
+  const cols = [['num', 'מספר'], ['date', 'תאריך'], ['company', 'חברה'], ['site', 'אתר'], ['region', 'אזור'], ['reporter', 'מדווח'], ['handler', 'מטפל'], ['rmgr', 'מנהל אזור'],
+    ['status', 'סטטוס'], ['charge', 'חיוב'], ['sched', 'מתוכנן'], ['exec', 'מבצע'], ['description', 'תיאור'], ['source', 'מקור'], ['treat', 'טיפול']];
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = [cols.map(c => q(c[1])).concat([q('תאריך סגירה'), q('תיאור סגירה'), q('אושר')]).join(',')];
+  calls.filter(inRange).forEach(c => lines.push(cols.map(k => q(c[k[0]])).concat([q(c.close?.date), q(c.close?.desc), q(c.close?.approved ? 'כן' : '')]).join(',')));
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `קריאות-שירות-${today()}.csv`; a.click();
+};
+
+// ---------- משתמשים ----------
+async function renderUsers(){
+  const { data, error } = await sb.from('profiles').select('*').order('created_at');
+  if (error) { $('#usersBody').textContent = 'לא הצלחתי לטעון'; return; }
+  $('#usersBody').innerHTML = `<table><tr><th>שם</th><th>תפקיד</th></tr>${data.map(u => `<tr><td>${esc(u.full_name)}</td><td>
+    <select data-uid="${u.id}" ${u.id === me.id ? 'disabled' : ''}>${Object.entries(ROLE_NAMES).map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('')}</table>`;
+  $$('#usersBody select').forEach(s => s.onchange = async () => {
+    const { error } = await sb.from('profiles').update({ role: s.value }).eq('id', s.dataset.uid);
+    toast(error ? 'העדכון נכשל' : 'התפקיד עודכן');
+  });
+}
+
+// ---------- הפעלה ----------
+(async () => {
+  const { data } = await sb.auth.getSession();
+  if (data.session) start(data.session.user); else show('login');
+})();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
