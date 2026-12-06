@@ -79,7 +79,11 @@
       <select id="fRegion"><option value="">כל האזורים</option></select>
     </div>
     <div id="stats" class="stats"></div>
-    <div class="only-wide tbl scroll"><table><thead><tr><th>מס'</th><th>תאריך</th><th>אזור</th><th>אתר</th><th>מס' אתר</th><th>חברה</th><th>מטפל</th><th>סטטוס</th></tr></thead><tbody id="listTb"></tbody></table></div>
+    <div class="row" style="margin-bottom:12px">
+      <button class="ghost" id="btnPrintSel" disabled>🖨️ הדפסת המסומנות (<span id="selCount">0</span>)</button>
+      <button class="ghost" id="btnPrintAll">🖨️ הדפסת כל המוצגות</button>
+    </div>
+    <div class="only-wide tbl scroll"><table><thead><tr><th><input type="checkbox" id="selAll" aria-label="סימון הכול"></th><th>מס'</th><th>תאריך</th><th>אזור</th><th>אתר</th><th>מס' אתר</th><th>חברה</th><th>מטפל</th><th>סטטוס</th></tr></thead><tbody id="listTb"></tbody></table></div>
     <div id="list" class="only-narrow"></div>
   </section>
 
@@ -139,6 +143,7 @@
   <button id="btnLogout">יציאה</button>
 </div>
 <div id="toast" class="toast" hidden></div>
+<div id="printArea"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
