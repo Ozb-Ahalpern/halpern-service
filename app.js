@@ -35,7 +35,7 @@ $('#btnLogin').onclick = async () => {
   $('#lMsg').textContent = '';
   if (!email || !password) { $('#lMsg').textContent = 'צריך מייל וסיסמה'; return; }
   const res = signup
-    ? await sb.auth.signUp({ email, password, options: { data: { full_name: $('#lName').value.trim() } } })
+    ? await sb.auth.signUp({ email, password, options: { data: { full_name: $('#lName').value.trim() }, emailRedirectTo: location.origin + location.pathname } })
     : await sb.auth.signInWithPassword({ email, password });
   if (res.error) { $('#lMsg').textContent = res.error.message; return; }
   if (signup && !res.data.session) { $('#lMsg').style.color = 'var(--ok)'; $('#lMsg').textContent = 'נשלח אליך מייל לאישור. אחרי האישור נכנסים כאן.'; }
